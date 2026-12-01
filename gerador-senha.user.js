@@ -1,10 +1,13 @@
 // ==UserScript==
 // @name         Gerador de Senha — Urgência e Emergência
 // @namespace    om30.guaruja.gerador
-// @version      1.6.0
+// @version      1.7.0
 // @description  Botão na tela de Atendimentos da Urgência/Emergência que gera uma senha (fila fixa configurada) e imprime o cupom na térmica, no mesmo modelo do totem.
 // @author       Otowm
 // @match        https://v3guaruja.saudesimples.net/*
+// @match        https://v3guarujahomolog.saudesimples.net/*
+// @sandbox      JavaScript
+// @inject-into  page
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -183,7 +186,31 @@
     const f = await filaAtual();
     const r = await req('POST', '/api/v1/senhas', { unidade_saude: f.unidadeId, tipo_atendimento: f.tipoId });
     if (!r || r.senha == null) throw new Error('o servidor não devolveu a senha');
+    atualizarFilasDaTela();
     return { ...f, senha: String(r.senha).trim() };
+  }
+
+  // A lista de senhas da tela (componente de fila do Saúde Simples) só se
+  // atualiza sozinha a cada 20 s (setTimeout em loadCollection). Chamamos
+  // loadCollection() de cada fila na hora: ele mesmo cancela o timer antigo
+  // e reagenda o próximo. Repete depois de 1,5 s caso o servidor demore a
+  // gravar.
+  function componentesFila() {
+    const achados = new Set();
+    for (const el of document.querySelectorAll('*')) {
+      const vm = el.__vue__ || (el.wrappedJSObject && el.wrappedJSObject.__vue__);
+      if (vm && typeof vm.loadCollection === 'function' && typeof vm.url === 'string') achados.add(vm);
+    }
+    return [...achados];
+  }
+  function atualizarFilasDaTela() {
+    const rodar = () => {
+      const filas = componentesFila();
+      LOG('atualizando', filas.length, 'fila(s) da tela');
+      filas.forEach(vm => { try { vm.loadCollection(); } catch (e) { LOG('loadCollection falhou', e); } });
+    };
+    rodar();
+    setTimeout(rodar, 1500);
   }
 
   // ------------------------------------------------------------ SELETOR
